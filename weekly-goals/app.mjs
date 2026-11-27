@@ -1,7 +1,7 @@
 import {DONE,EMPTY,cellLinks,chooseWeek,dayInZone,plural,prettyPeriod} from './model.mjs';
 import {SheetsClient} from './sheets.mjs';
 import {access,currentToken,forgetToken,pickSheet,prepareGoogle} from './google.mjs';
-import {googleConfig} from './config.mjs';
+import {googleConfig} from './config.mjs?v=3';
 import {demoCatalog,demoWeek} from './demo.mjs';
 
 const $=id=>document.getElementById(id);

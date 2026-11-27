@@ -1,0 +1,53 @@
+name: Publish site
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare static site and configure Weekly Goals
+        env:
+          PICKER_KEY: ${{ secrets.WEEKLY_GOALS_PICKER_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          git archive HEAD -- . ':(exclude).github' | tar -x -C "$RUNNER_TEMP/site"
+          node --input-type=module <<'NODE'
+          import { writeFile } from 'node:fs/promises';
+          import { join } from 'node:path';
+          import { googleConfig } from './weekly-goals/config.mjs';
+          const pickerKey = process.env.PICKER_KEY;
+          if (!/^AIza[\w-]{35}$/.test(pickerKey ?? '')) throw new Error('Configure WEEKLY_GOALS_PICKER_KEY in Actions secrets.');
+          const config = { clientId: googleConfig.clientId, pickerKey };
+          const file = join(process.env.RUNNER_TEMP, 'site', 'weekly-goals', 'config.mjs');
+          await writeFile(file, 'export const googleConfig = ' + JSON.stringify(config) + ';\n');
+          NODE
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

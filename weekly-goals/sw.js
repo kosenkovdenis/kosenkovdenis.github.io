@@ -1,6 +1,6 @@
 const base=new URL('./',self.location.href);
 const prefix='weekly-goals-shell:'+base.pathname+':';
-const cacheName=prefix+'2026-11-27-1';
+const cacheName=prefix+'2026-11-27-2';
 const files=['./','index.html','app.css','app.mjs','config.mjs','google.mjs','sheets.mjs','model.mjs','demo.mjs','manifest.webmanifest','icons/apple-touch-icon.png','icons/app-192.png','icons/app-512.png','icons/maskable-512.png'];
 const shell=new Set(files.map(p=>new URL(p,base).href));
 self.addEventListener('install',event=>event.waitUntil((async()=>{

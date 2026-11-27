@@ -8,7 +8,7 @@ const $=id=>document.getElementById(id);
 const storageKey='weekly-goals.v1.';
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(storageKey+key))??fallback;}catch{return fallback;}}
 function store(key,value){try{if(value===null)localStorage.removeItem(storageKey+key);else localStorage.setItem(storageKey+key,JSON.stringify(value));}catch{/* Private browsing or full local storage: online work remains available. */}}
-const state={mode:'welcome',catalog:null,week:null,data:null,busy:false,filter:null,notice:'',cached:false,openGoal:null,day:null};
+const state={mode:'welcome',catalog:null,week:null,data:null,busy:false,filter:null,notice:'',cached:false,followingCurrentWeek:true,openGoal:null,day:null};
 let config={...googleConfig,...read('config',{})}, fileId=read('file',''), cache=read('cache',{}), examples=read('examples',{});
 let toastTimer,dirty=false;
 const node=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;};
@@ -30,7 +30,10 @@ function wantedWeek(){return chooseWeek(state.catalog?.weeks||[],activeDay());}
 function noticeText(){
   if(state.notice)return state.notice;
   const notes=[];if(state.mode==='demo')notes.push('Пример. Изменения хранятся только на этом устройстве.');
-  if(state.week && state.week.id===wantedWeek()?.id && state.week.end<activeDay())notes.push('Для текущей недели ещё нет вкладки. Показана последняя доступная.');
+  if(state.cached && state.followingCurrentWeek && state.week?.end<activeDay()){
+    return navigator.onLine?'Показана сохранённая неделя. Нажмите «Обновить», чтобы проверить текущую.':'Нет интернета. Показана последняя сохранённая неделя.';
+  }
+  if(!state.cached && state.week && state.week.id===wantedWeek()?.id && state.week.end<activeDay())notes.push('Для текущей недели ещё нет вкладки. Показана последняя доступная.');
   if(state.cached && state.mode==='live'){
     const date=cache.items?.[state.week.id]?.at;
     const time=date?new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:state.catalog.zone}).format(date):'';
@@ -107,7 +110,7 @@ async function run(fn,where='notice'){
   }finally{state.busy=false;controls();}
 }
 function beginDemo(){
-  state.mode='demo';state.catalog=demoCatalog();const w=wantedWeek();state.week=w;state.data=examples[w.id]||demoWeek(w);state.filter=null;state.cached=false;state.notice='';state.day=activeDay();render();window.scrollTo(0,0);
+  state.mode='demo';state.catalog=demoCatalog();const w=wantedWeek();state.week=w;state.data=examples[w.id]||demoWeek(w);state.filter=null;state.cached=false;state.followingCurrentWeek=true;state.notice='';state.day=activeDay();render();window.scrollTo(0,0);
 }
 async function loadWeek(w,client){
   if(!w)throw new Error('В файле пока нет недельных вкладок с целью и статусом.');
@@ -115,7 +118,7 @@ async function loadWeek(w,client){
   if(state.mode==='demo')data=examples[w.id]||demoWeek(w);
   else if(!client && cache.file===fileId && cache.items?.[w.id]){data=cache.items[w.id].data;cached=true;}
   else{if(!navigator.onLine)throw new Error('Эта неделя ещё не сохранена на устройстве. Откройте её при подключении к интернету.');client ||= new SheetsClient(fileId,await access(config.clientId));data=await client.load(w);}
-  state.week=w;state.data=data;state.cached=cached;state.filter=null;state.notice='';state.day=activeDay();
+  state.week=w;state.data=data;state.cached=cached;state.followingCurrentWeek=w.id===wantedWeek()?.id;state.filter=null;state.notice='';state.day=activeDay();
   if(!cached)persist();render();window.scrollTo(0,0);
 }
 async function enterLive(selectNew=false,stay=false){
@@ -127,10 +130,11 @@ async function enterLive(selectNew=false,stay=false){
   if(!id)return;
   const client=new SheetsClient(id,token), catalog=await client.catalog();
   const today=dayInZone(new Date(),catalog.zone);
-  const w=(stay&&id===fileId?catalog.weeks.find(s=>s.id===state.week?.id):null)||chooseWeek(catalog.weeks,today);
+  const currentWeek=chooseWeek(catalog.weeks,today);
+  const w=(stay&&id===fileId?catalog.weeks.find(s=>s.id===state.week?.id):null)||currentWeek;
   if(!w)throw new Error('В выбранном файле не найдены недельные вкладки с датами, целью и статусом.');
   const data=await client.load(w);
-  fileId=id;store('file',id);Object.assign(state,{mode:'live',catalog,week:w,data,filter:null,cached:false,notice:'',day:today});persist();render();window.scrollTo(0,0);
+  fileId=id;store('file',id);Object.assign(state,{mode:'live',catalog,week:w,data,filter:null,cached:false,followingCurrentWeek:w.id===currentWeek?.id,notice:'',day:today});persist();render();window.scrollTo(0,0);
 }
 function openSetup(){
   $('connection-info').textContent=fileId?'Таблица подключена к этому устройству.':'Для подключения выберите файл в окне Google.';
@@ -187,7 +191,7 @@ function moveWeek(step){return run(async()=>{
 });}
 $('prev').onclick=()=>moveWeek(-1);$('next').onclick=()=>moveWeek(1);
 $('today').onclick=()=>run(()=>state.mode==='demo'?loadWeek(wantedWeek()):navigator.onLine?enterLive(false):loadWeek(wantedWeek()));
-$('refresh').onclick=()=>run(()=>enterLive(false,true));
+$('refresh').onclick=()=>run(()=>enterLive(false,!state.followingCurrentWeek));
 $('connect').onclick=()=>run(()=>enterLive(!fileId));$('try-demo').onclick=beginDemo;
 $('settings').onclick=openSetup;$('close-setup').onclick=()=>$('setup').close();
 $('setup-form').onsubmit=e=>{e.preventDefault();void run(async()=>{
@@ -218,7 +222,12 @@ function resume(){
   if(state.day===activeDay())return;
   if(state.mode==='demo')beginDemo();
   else if(currentToken()&&navigator.onLine)void run(()=>enterLive());
-  else {state.cached=true;render();}
+  else {
+    state.day=activeDay();state.followingCurrentWeek=true;
+    const current=wantedWeek();
+    if(current && cache.items?.[current.id])void run(()=>loadWeek(current));
+    else {state.cached=true;render();}
+  }
 }
 document.addEventListener('visibilitychange',resume);window.addEventListener('pageshow',resume);setInterval(resume,60000);
 if(fileId&&cache.file===fileId&&cache.catalog?.weeks?.length){
